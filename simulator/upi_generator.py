@@ -279,7 +279,16 @@ def main() -> None:
             with gzip.open(path, "wt", encoding="utf-8") as fh:
                 fh.write("\n".join(buf) + "\n")
 
-        recent: list[dict] = []
+        # (event, is_malformed) rather than just the event.
+        #
+        # Duplicates are sampled from recent events, and recent events include the
+        # corrupted ones — so a duplicate of a malformed event is itself malformed
+        # and must be counted as such. Tracking only the event meant the manifest
+        # declared 99,927 malformed while the file actually contained 101,449, and
+        # the validator's cross-check (lambdas/schema_validator/validate_local.py)
+        # is what surfaced the 1,522 difference. Same lesson as always: count what
+        # is in the file, not what you meant to put there.
+        recent: list[tuple[dict, bool]] = []
         for _ in range(n_slot):
             event_time = slot_start + timedelta(seconds=rng.randint(0, 3599))
             ingest_time = event_time + timedelta(seconds=rng.randint(1, 30))
@@ -298,18 +307,31 @@ def main() -> None:
             # Injected: duplicates. The gateway retried and re-emitted the same
             # transaction_id. Byte-identical except ingest_time, which is what makes
             # a naive DISTINCT fail to remove them.
+            #
+            # A duplicate of a malformed event is ITSELF malformed — recent holds
+            # the corrupted events too — so the manifest counts it toward malformed
+            # as well as toward duplicate. It is genuinely both: a replayed bad
+            # event that the validator will reject and the dedup would remove. The
+            # earlier version counted only the duplicate, and the validator's
+            # cross-check caught the 1,522-event gap that created.
             if recent and rng.random() < DUPLICATE_RATE:
-                dupe = dict(rng.choice(recent))
+                src_event, src_malformed = rng.choice(recent)
+                dupe = dict(src_event)
                 dupe["ingest_time"] = (
                     datetime.fromisoformat(dupe["ingest_time"].replace("Z", "+00:00"))
                     + timedelta(seconds=rng.randint(1, 900))
                 ).isoformat().replace("+00:00", "Z")
                 buffer.append(json.dumps(dupe, separators=(",", ":")))
                 stats["duplicate"] += 1
+                if src_malformed:
+                    stats["malformed"] += 1
+                    malformed_by_kind["duplicate_of_malformed"] = \
+                        malformed_by_kind.get("duplicate_of_malformed", 0) + 1
                 emitted += 1
 
             # Injected: malformed events.
-            if rng.random() < MALFORMED_RATE:
+            is_malformed = rng.random() < MALFORMED_RATE
+            if is_malformed:
                 event, kind = corrupt(rng, event)
                 stats["malformed"] += 1
                 malformed_by_kind[kind] = malformed_by_kind.get(kind, 0) + 1
@@ -318,7 +340,7 @@ def main() -> None:
 
             buffer.append(json.dumps(event, separators=(",", ":")))
             emitted += 1
-            recent.append(event)
+            recent.append((event, is_malformed))
             if len(recent) > 200:
                 recent.pop(0)
 

@@ -1,0 +1,9 @@
+# Runtime dependencies for the validator Lambda deployment package.
+#
+# pinned exactly, because a Lambda that resolves a different pydantic minor at
+# build time than it was tested against is a Lambda whose validation behaviour
+# changed without a code diff. boto3 is provided by the Lambda runtime, so it is
+# deliberately NOT here — shipping it would bloat the package with a copy of what
+# is already on the box.
+pydantic==2.10.4
+pydantic-core==2.27.2
