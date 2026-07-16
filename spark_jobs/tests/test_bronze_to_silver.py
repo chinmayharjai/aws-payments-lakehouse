@@ -193,7 +193,7 @@ def test_full_transform_is_idempotent(spark):
     rows = [
         _raw_row("TXN1", "2026-06-20T09:00:05Z"),
         _raw_row("TXN1", "2026-06-20T09:03:00Z"),  # dup
-        _raw_row("TXN2", "2026-06-20T21:30:00Z", ingest_time="2026-06-22T03:00:00Z"),  # late
+        _raw_row("TXN2", "2026-06-22T03:00:00Z", event_time="2026-06-20T21:30:00Z"),  # late
         _raw_row("TXN3", "2026-06-20T12:00:00Z"),
     ]
     df = spark.createDataFrame(rows)
@@ -208,7 +208,7 @@ def test_full_transform_dedups_and_dates_correctly(spark):
     rows = [
         _raw_row("TXN1", "2026-06-20T09:00:05Z", amount=100.0),
         _raw_row("TXN1", "2026-06-20T09:03:00Z", amount=100.0),  # dup
-        _raw_row("TXN2", "2026-06-20T21:30:00Z", ingest_time="2026-06-22T03:00:00Z"),  # late
+        _raw_row("TXN2", "2026-06-22T03:00:00Z", event_time="2026-06-20T21:30:00Z"),  # late
     ]
     silver, _ = b2s.bronze_to_silver(spark.createDataFrame(rows), TEST_SALT)
 
