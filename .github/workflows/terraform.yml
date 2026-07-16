@@ -1,0 +1,179 @@
+name: terraform
+
+on:
+  pull_request:
+    branches: [main]
+    paths: ['terraform/**']
+  push:
+    branches: [main]
+    paths: ['terraform/**']
+  workflow_dispatch:
+
+concurrency:
+  group: terraform-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: write   # to post the plan as a PR comment
+  id-token: write        # for OIDC to AWS, if configured
+
+env:
+  TF_VERSION: '1.9.8'
+
+jobs:
+
+  validate:
+    name: fmt + validate
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: terraform
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+
+      - name: fmt
+        # -check -recursive: fails if anything is unformatted. Formatting is not a
+        # style preference in review — an unformatted diff hides the real change in
+        # a wall of whitespace, so it is enforced rather than requested.
+        run: terraform fmt -check -recursive
+
+      - name: init (no backend)
+        # -backend=false: validation does not need remote state, and requiring the
+        # state bucket would make "is this config valid?" depend on AWS
+        # credentials, which a fork PR does not have.
+        run: terraform init -backend=false -input=false
+
+      - name: validate
+        run: terraform validate -no-color
+
+  plan:
+    name: plan (${{ matrix.env }})
+    runs-on: ubuntu-latest
+    needs: validate
+    # Only where credentials exist. A fork PR cannot plan (no AWS creds, by
+    # design), so this is skipped rather than failed there — a red X on a
+    # contributor's PR for a credential they were never going to have is noise.
+    if: github.event.pull_request.head.repo.full_name == github.repository || github.event_name != 'pull_request'
+    strategy:
+      matrix:
+        env: [dev, prod]
+      fail-fast: false
+    defaults:
+      run:
+        working-directory: terraform
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+
+      - name: Check for AWS credentials
+        id: creds
+        run: |
+          if [ -n "${{ secrets.AWS_ROLE_ARN }}" ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::No AWS_ROLE_ARN configured — skipping terraform plan for ${{ matrix.env }}. Add it to enable plan-on-PR."
+          fi
+
+      - name: Configure AWS credentials (OIDC)
+        if: steps.creds.outputs.available == 'true'
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ap-south-1
+          # OIDC, not a long-lived access key in a secret. The workflow assumes a
+          # role via a short-lived token GitHub issues per run; there is no static
+          # credential to leak. This is the difference between "a secret that
+          # works forever if exfiltrated" and "a token that expires in an hour and
+          # only for this repo".
+
+      - name: init
+        if: steps.creds.outputs.available == 'true'
+        run: terraform init -backend-config=envs/${{ matrix.env }}/backend.hcl -input=false
+
+      - name: plan
+        if: steps.creds.outputs.available == 'true'
+        id: plan
+        run: |
+          terraform plan -var-file=envs/${{ matrix.env }}/terraform.tfvars \
+            -input=false -no-color -out=tfplan | tee plan_output.txt
+        continue-on-error: true
+
+      - name: Post plan as a PR comment
+        if: steps.creds.outputs.available == 'true' && github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            let plan = fs.readFileSync('terraform/plan_output.txt', 'utf8');
+            // Trim to GitHub's comment size limit, keeping the summary at the end.
+            const max = 60000;
+            if (plan.length > max) plan = plan.slice(0, 1000) + '\n\n... [truncated] ...\n\n' + plan.slice(-max);
+            const body = `### Terraform plan — \`${{ matrix.env }}\`\n\n\`\`\`\n${plan}\n\`\`\``;
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              body,
+            });
+
+      - name: Fail if plan errored
+        if: steps.creds.outputs.available == 'true' && steps.plan.outcome == 'failure'
+        run: |
+          echo "::error::terraform plan failed for ${{ matrix.env }}"
+          exit 1
+
+  apply:
+    name: apply (approval-gated)
+    runs-on: ubuntu-latest
+    needs: plan
+    # Only on main, and only through a protected environment. The 'production'
+    # environment in GitHub settings carries required reviewers, so a merge to main
+    # does not silently apply — it waits for a human to approve the apply in the
+    # Actions UI. This is the gate the PRD asks for: plan on PR, apply gated.
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    environment: production
+    defaults:
+      run:
+        working-directory: terraform
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+
+      - name: Check for AWS credentials
+        id: creds
+        run: |
+          if [ -n "${{ secrets.AWS_ROLE_ARN }}" ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::No AWS_ROLE_ARN configured — apply is a no-op."
+          fi
+
+      - name: Configure AWS credentials (OIDC)
+        if: steps.creds.outputs.available == 'true'
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ap-south-1
+
+      - name: apply prod
+        if: steps.creds.outputs.available == 'true'
+        run: |
+          terraform init -backend-config=envs/prod/backend.hcl -input=false
+          terraform apply -var-file=envs/prod/terraform.tfvars -input=false -auto-approve
+          # -auto-approve is safe HERE and nowhere else: the approval already
+          # happened at the environment gate above, where a human reviewed the plan
+          # that plan-on-PR posted. Approving twice (gate + interactive prompt) is
+          # theatre; the gate is the real control.

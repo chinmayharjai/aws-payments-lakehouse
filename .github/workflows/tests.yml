@@ -1,0 +1,139 @@
+name: tests
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+
+  simulator:
+    name: simulator + manifest drift
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - run: pip install faker==33.1.0 pytest==8.3.4
+
+      - name: Simulator tests
+        run: pytest tests/ -v --tb=short
+
+      - name: Manifest drift
+        # The committed manifest is the evidence behind the 2.00% quarantine rate
+        # in the README. Regenerate a sample and fail if the injected-defect rates
+        # have moved, so the number in the README cannot silently drift from the
+        # code that produces it.
+        run: |
+          python simulator/upi_generator.py --events 40000 --payers 3000 --merchants 600 --out /tmp/ci_raw
+          python - <<'PY'
+          import json, sys
+          m = json.load(open('/tmp/ci_raw/_manifest.json'))
+          rate = m['injected_problems']['malformed']['count'] / m['emitted_events']
+          assert 0.015 < rate < 0.025, f"malformed rate {rate:.4f} drifted from the ~2% target"
+          print(f"malformed rate {rate:.4%} within tolerance")
+          PY
+
+  validator:
+    name: validator Lambda
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - run: pip install pydantic==2.10.4 boto3 "moto[s3]==5.0.24" pytest==8.3.4
+
+      - name: Validator unit tests (moto)
+        run: pytest lambdas/schema_validator/tests -v --tb=short
+
+      - name: Cross-check validator against a fresh generation
+        # The integration test that ties the validator to the generator: the
+        # validator must reject exactly the events the generator injected. Caught a
+        # real 1,522-event manifest bug in M3, and would catch any future drift
+        # where the validator and the generator disagree about what "malformed"
+        # means.
+        run: |
+          pip install faker==33.1.0
+          python simulator/upi_generator.py --events 40000 --payers 3000 --merchants 600 --out data/raw
+          python lambdas/schema_validator/validate_local.py | tee /tmp/xcheck.txt
+          grep -q "Exact match" /tmp/xcheck.txt || { echo "::error::validator and generator disagree on the malformed set"; exit 1; }
+
+  spark-transforms:
+    name: PySpark transforms (chispa)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          # Spark needs a JVM. This is why the spark tests run in CI and not on a
+          # developer's laptop that may have no Java — the chispa tests skip
+          # cleanly when pyspark is absent (importorskip) and run here where it is
+          # installed.
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - run: pip install pyspark==3.5.4 chispa==0.10.1 pytest==8.3.4
+
+      - name: Transform tests
+        run: pytest spark_jobs/tests -v --tb=short
+        env:
+          # Spark on CI can be noisy about hostname resolution; pin it.
+          SPARK_LOCAL_IP: 127.0.0.1
+
+  serving:
+    name: serving (DynamoDB writer)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - run: pip install boto3 "moto[dynamodb]==5.0.24" pytest==8.3.4
+
+      - name: Velocity writer tests (moto)
+        run: pytest serving/tests -v --tb=short
+
+  chaos:
+    name: idempotency proof (real data)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - run: pip install faker==33.1.0 pandas==2.2.3
+
+      - name: Generate and prove idempotency
+        # Runs the dedup over a freshly generated dataset and asserts kill-and-resume
+        # is byte-identical with zero duplicate transaction_ids. A smaller event
+        # count than the committed run so CI stays fast; the property does not
+        # depend on scale.
+        run: |
+          python simulator/upi_generator.py --events 200000 --payers 10000 --merchants 2000 --out data/raw
+          python chaos/prove_idempotency.py
