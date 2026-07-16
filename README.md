@@ -9,10 +9,11 @@ AWS (S3, Lambda, RDS, DynamoDB, IAM, VPC, CloudWatch, CloudTrail, Secrets Manage
 
 | # | Milestone | Status |
 |---|-----------|--------|
-| M1 | UPI transaction simulator | 🚧 |
+| M1 | UPI transaction simulator | ✅ |
 | M2 | Terraform foundation | ⬜ |
 | M3 | Validator Lambda | ⬜ |
 | M4 | PySpark medallion ETL | ⬜ |
 | M5 | Serving layers (RDS + DynamoDB) | ⬜ |
 | M6 | CI/CD + chaos idempotency proof | ⬜ |
 | M7 | Security evidence + runbooks + README | ⬜ |
+

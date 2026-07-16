@@ -1,0 +1,102 @@
+{
+  "generated_at_utc": "2026-07-16T12:53:45+00:00",
+  "seed": 42,
+  "window": {
+    "start": "2026-06-16",
+    "end": "2026-06-30",
+    "days": 14
+  },
+  "requested_events": 5000000,
+  "emitted_events": 5074342,
+  "partitions": 336,
+  "population": {
+    "payers": 200000,
+    "merchants": 20000,
+    "fraud_accounts": 200,
+    "fraud_vpas": [
+      "user000717@ibl",
+      "user000750@oksbi",
+      "user000753@oksbi",
+      "user001243@ybl",
+      "user002542@paytm",
+      "user003201@okicici",
+      "user003936@okaxis",
+      "user005747@paytm",
+      "user005834@okicici",
+      "user006944@ibl",
+      "user007037@okhdfcbank",
+      "user007229@apl",
+      "user007426@okicici",
+      "user007531@apl",
+      "user008112@oksbi",
+      "user009052@paytm",
+      "user009453@apl",
+      "user012278@okaxis",
+      "user012614@apl",
+      "user012904@okicici",
+      "user013637@okicici",
+      "user014037@paytm",
+      "user014733@oksbi",
+      "user014994@okaxis",
+      "user016595@oksbi",
+      "user017002@paytm",
+      "user017717@okicici",
+      "user018678@oksbi",
+      "user018908@okaxis",
+      "user020174@ibl",
+      "user020186@oksbi",
+      "user020514@paytm",
+      "user020735@oksbi",
+      "user021373@paytm",
+      "user022798@okaxis",
+      "user025026@ibl",
+      "user025512@okaxis",
+      "user026101@paytm",
+      "user026894@apl",
+      "user027865@okaxis",
+      "user030782@apl",
+      "user031526@okicici",
+      "user031697@oksbi",
+      "user031749@ibl",
+      "user032056@oksbi",
+      "user032113@ibl",
+      "user032409@apl",
+      "user033128@paytm",
+      "user033204@okaxis",
+      "user033645@ibl"
+    ]
+  },
+  "note": "Counts are measured on emission. malformed + valid = unique events; duplicates are additional copies on top, so emitted = valid + malformed + duplicate.",
+  "injected_problems": {
+    "malformed": {
+      "count": 99927,
+      "rate": 0.02,
+      "by_kind": {
+        "bad_timestamp": 12506,
+        "negative_amount": 12532,
+        "amount_exceeds_upi_limit": 12490,
+        "invalid_vpa": 12511,
+        "amount_as_string": 12582,
+        "zero_amount": 12454,
+        "unknown_status": 12505,
+        "missing_required_field": 12347
+      },
+      "detail": "Schema violations the validator Lambda must route to quarantine. Each kind is a real upstream failure, not random noise."
+    },
+    "duplicates": {
+      "count": 74508,
+      "rate": 0.015,
+      "detail": "Gateway retry: same transaction_id re-emitted with a later ingest_time. Byte-identical otherwise, so SELECT DISTINCT will not remove them. Dedup must key on transaction_id and keep the latest ingest_time."
+    },
+    "late_events": {
+      "count": 49877,
+      "rate": 0.01,
+      "detail": "event_time is 2-48h behind ingest_time, so the event lands in a partition that does not match its event date. Any job assuming partition == event date silently misplaces these."
+    },
+    "fraud_accounts": {
+      "count": 200,
+      "rate": 0.001,
+      "detail": "Accounts emitting rapid small-value transactions. Ground truth for scoring the gold layer's velocity signals."
+    }
+  }
+}
