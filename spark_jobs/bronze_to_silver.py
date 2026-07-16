@@ -59,6 +59,25 @@ def tokenize_column(salt: str):
     return F.udf(_tokenize, StringType())
 
 
+def parse_timestamps(df: DataFrame) -> DataFrame:
+    """Cast event_time and ingest_time to real timestamps, up front.
+
+    Everything downstream — the dedup ordering, the event-date derivation, the
+    late-arrival lag — depends on these being timestamps, not strings. Relying on
+    spark.read.json to infer them is fragile: it infers timestamps only for some
+    formats, keeps the 'Z'-suffixed ISO strings this data uses as plain strings,
+    and a string ordering that happens to work for one format breaks silently for
+    another. Casting explicitly here makes the transform correct regardless of how
+    the input was read, which is also what lets the chispa tests build DataFrames
+    from dicts (where timestamps arrive as strings) and get the same behaviour as
+    production.
+    """
+    return (
+        df.withColumn("event_time", F.to_timestamp("event_time"))
+          .withColumn("ingest_time", F.to_timestamp("ingest_time"))
+    )
+
+
 def deduplicate(df: DataFrame) -> DataFrame:
     """Keep one row per transaction_id: the latest by ingest_time.
 
@@ -173,7 +192,8 @@ def bronze_to_silver(raw: DataFrame, salt: str) -> tuple[DataFrame, DataFrame]:
     duplicates that are about to be discarded. Event-time resolution runs before
     tokenization too, so the mapping is computed once on the deduplicated set.
     """
-    deduped = deduplicate(raw)
+    parsed = parse_timestamps(raw)
+    deduped = deduplicate(parsed)
     timed = resolve_event_time(deduped)
     conformed = conform(timed)
     silver, mapping = tokenize_pii(conformed, salt)
