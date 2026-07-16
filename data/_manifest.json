@@ -1,5 +1,5 @@
 {
-  "generated_at_utc": "2026-07-16T12:53:45+00:00",
+  "generated_at_utc": "2026-07-16T13:27:53+00:00",
   "seed": 42,
   "window": {
     "start": "2026-06-16",
@@ -69,7 +69,7 @@
   "note": "Counts are measured on emission. malformed + valid = unique events; duplicates are additional copies on top, so emitted = valid + malformed + duplicate.",
   "injected_problems": {
     "malformed": {
-      "count": 99927,
+      "count": 101449,
       "rate": 0.02,
       "by_kind": {
         "bad_timestamp": 12506,
@@ -79,7 +79,8 @@
         "amount_as_string": 12582,
         "zero_amount": 12454,
         "unknown_status": 12505,
-        "missing_required_field": 12347
+        "missing_required_field": 12347,
+        "duplicate_of_malformed": 1522
       },
       "detail": "Schema violations the validator Lambda must route to quarantine. Each kind is a real upstream failure, not random noise."
     },

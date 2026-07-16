@@ -110,7 +110,10 @@ def test_every_malformed_kind_actually_occurs(dataset):
         "missing_required_field", "negative_amount", "zero_amount", "amount_as_string",
         "invalid_vpa", "bad_timestamp", "unknown_status", "amount_exceeds_upi_limit",
     }
-    assert expected == set(by_kind), f"missing kinds: {expected - set(by_kind)}"
+    # duplicate_of_malformed is a 9th bucket that appears when a replayed event was
+    # a corrupted one — it is malformed AND a duplicate, and the manifest counts it
+    # toward both. Every one of the 8 primary kinds must still occur.
+    assert expected <= set(by_kind), f"missing kinds: {expected - set(by_kind)}"
     assert all(v > 0 for v in by_kind.values())
 
 
