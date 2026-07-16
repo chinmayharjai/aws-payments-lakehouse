@@ -1,0 +1,16 @@
+# Simulator
+faker==33.1.0
+
+# Lambda validator
+pydantic==2.10.4
+boto3==1.35.87
+
+# PySpark jobs
+pyspark==3.5.4
+delta-spark==3.2.1
+
+# Testing
+pytest==8.3.4
+pytest-cov==6.0.0
+moto[s3,dynamodb]==5.0.24
+chispa==0.10.1

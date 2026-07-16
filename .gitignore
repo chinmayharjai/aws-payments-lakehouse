@@ -1,0 +1,55 @@
+# Generated data — regenerate with `python simulator/upi_generator.py`
+data/
+*.json.gz
+*.parquet
+
+# ...but keep the manifest. It is the evidence behind every count quoted in the
+# README and the tests, and it is small.
+!data/_manifest.json
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Terraform — state contains resource IDs and can contain secrets in plaintext.
+# Never commit it. Remote state (S3 + DynamoDB lock) is configured in backend.tf.
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+override.tf
+override.tf.json
+.terraformrc
+terraform.rc
+
+# terraform.tfvars is gitignored by default in most templates; here the env
+# tfvars ARE committed on purpose (envs/dev, envs/prod) because they hold no
+# secrets — only sizing and toggles. Secrets come from Secrets Manager at apply
+# time. A tfvars file that needs hiding is a tfvars file holding the wrong thing.
+*.auto.tfvars
+secrets.tfvars
+
+# Credentials
+.env
+*.pem
+*.key
+credentials
+
+# Spark
+spark-warehouse/
+metastore_db/
+derby.log
+_delta_log/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
