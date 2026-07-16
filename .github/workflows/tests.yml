@@ -37,9 +37,11 @@ jobs:
         # have moved, so the number in the README cannot silently drift from the
         # code that produces it.
         run: |
-          python simulator/upi_generator.py --events 40000 --payers 3000 --merchants 600 --out /tmp/ci_raw
+          python simulator/upi_generator.py --events 40000 --payers 3000 --merchants 600 --out /tmp/ci_raw/raw
           python - <<'PY'
           import json, sys
+          # The manifest is written to the parent of --out (alongside the raw/ dir),
+          # mirroring the repo layout where data/_manifest.json sits beside data/raw/.
           m = json.load(open('/tmp/ci_raw/_manifest.json'))
           rate = m['injected_problems']['malformed']['count'] / m['emitted_events']
           assert 0.015 < rate < 0.025, f"malformed rate {rate:.4f} drifted from the ~2% target"
